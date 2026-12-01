@@ -304,6 +304,8 @@ Both sign the digest, so they can be combined on the same image. Docker Content 
 | `attestImage` | Enable build-provenance attestation | `false` |
 | `attestSBOM` | Generate an SBOM for the image and attest it with GitHub (needs `attestations`/`id-token` write permissions) | `false` |
 | `attestImageRegistry` | Registry for attestation | `docker.io` |
+| `sbomFormat` | Format of the attested SBOM: `spdx-json` or `cyclonedx-json` (CycloneDX 1.6). With `cyclonedx-json`, each jar and war carries the SHA-1/SHA-256 of its file and syft's own properties are reduced to the file path | `spdx-json` |
+| `syftVersion` | syft version used for the SBOM; empty uses `v1.57.2` with `cyclonedx-json` (the version its hash step was validated with) and the `anchore/sbom-action` default with `spdx-json` | `""` |
 | `DOCKER_USERNAME` | Registry username | *(required)* |
 | `DOCKER_PASSWORD` | Registry password | *(required)* |
 

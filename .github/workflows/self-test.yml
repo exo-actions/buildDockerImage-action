@@ -87,6 +87,17 @@ jobs:
           attestSBOM: "true"
           DOCKER_USERNAME: ${{ github.actor }}
           DOCKER_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+      - name: Attest the self-test image with a CycloneDX SBOM
+        uses: ./attest-image
+        with:
+          dockerImage: ${{ needs.prep.outputs.image }}
+          dockerImageDigest: ${{ needs.build.outputs.digest }}
+          dockerRegistry: ghcr.io
+          attestImageRegistry: ghcr.io
+          attestSBOM: "true"
+          sbomFormat: cyclonedx-json
+          DOCKER_USERNAME: ${{ github.actor }}
+          DOCKER_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
       - name: Cosign (keyless) the self-test image
         uses: ./cosign-image
         with:

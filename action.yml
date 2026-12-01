@@ -65,6 +65,14 @@ inputs:
       description: Docker Image Registry for Attestation by Github (default docker.io)
       required: false
       default: "docker.io"
+    sbomFormat:
+      description: "Format of the attested SBOM: spdx-json or cyclonedx-json (see attest-image)"
+      required: false
+      default: "spdx-json"
+    syftVersion:
+      description: "Version of syft used to generate the SBOM; empty uses the default of anchore/sbom-action"
+      required: false
+      default: ""
     DOCKER_USERNAME:
       description: Docker Registry username
       required: true
@@ -258,6 +266,8 @@ runs:
         attestImage: ${{inputs.attestImage}}
         attestImageRegistry: ${{inputs.attestImageRegistry}}
         attestSBOM: ${{inputs.attestSBOM}}
+        sbomFormat: ${{inputs.sbomFormat}}
+        syftVersion: ${{inputs.syftVersion}}
     - name: cosign docker image
       uses: exo-actions/buildDockerImage-action/cosign-image@v1 
       id: cosign-docker-image
