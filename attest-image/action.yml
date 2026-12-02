@@ -29,9 +29,27 @@ inputs:
     description: "Also generate an SBOM for the image and attest it with Github (attestations and id-token write permissions must be provided)"
     required: false
     default: "false"
+  sbomFormat:
+    description: "Format of the attested SBOM: spdx-json or cyclonedx-json. With cyclonedx-json, each jar and war gets the SHA-1/SHA-256 of its file and syft's own properties are reduced to the file path"
+    required: false
+    default: "spdx-json"
+  syftVersion:
+    description: "Version of syft used to generate the SBOM; empty uses v1.57.2 with cyclonedx-json (the version its jq step was validated with) and the default of anchore/sbom-action with spdx-json"
+    required: false
+    default: ""
 runs:
   using: "composite"
   steps:
+    - name: Check the SBOM format
+      if: ${{ inputs.attestSBOM == 'true' }}
+      shell: bash
+      env:
+        SBOM_FORMAT: ${{ inputs.sbomFormat }}
+      run: |
+        case "${SBOM_FORMAT}" in
+          spdx-json|cyclonedx-json) ;;
+          *) echo "::error::sbomFormat must be spdx-json or cyclonedx-json, got '${SBOM_FORMAT}'"; exit 1 ;;
+        esac
     - name: Log in to Docker Registry
       if: ${{ inputs.attestImage == 'true' || inputs.attestSBOM == 'true' }}
       uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
@@ -60,9 +78,32 @@ runs:
       uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0
       with:
         image: ${{ inputs.dockerRegistry }}/${{ inputs.dockerImage }}@${{ inputs.dockerImageDigest }}
-        format: spdx-json
-        output-file: /tmp/sbom.spdx.json
+        format: ${{ inputs.sbomFormat == 'cyclonedx-json' && 'cyclonedx-json@1.6' || 'spdx-json' }}
+        # The CycloneDX path and its jq step were validated with syft v1.57.2: pinned when no version is given
+        syft-version: ${{ inputs.syftVersion != '' && inputs.syftVersion || (inputs.sbomFormat == 'cyclonedx-json' && 'v1.57.2' || '') }}
+        output-file: /tmp/sbom.${{ inputs.sbomFormat }}
         upload-artifact: false
+    - name: Add the jar hashes to the CycloneDX SBOM
+      if: ${{ inputs.attestSBOM == 'true' && inputs.sbomFormat == 'cyclonedx-json' }}
+      shell: bash
+      # Copy the hashes of each jar or war file onto the Maven package found at that path, then drop
+      # syft's per-file components: Dependency-Track reads hashes on the package only. Debian, Go and
+      # Python packages keep none, the file syft knows for them is not the package. Of syft's own
+      # properties only the file path is kept: the candidate CPEs and catalog metadata weigh two thirds
+      # of the SBOM and push the attestation over the 4 MiB request limit of Rekor v2.
+      run: |
+        jq '
+          (.components | map(select(.type == "file")) | map({key: .name, value: .hashes}) | from_entries) as $h
+          | .components |= (map(select(.type != "file"))
+              | map(. as $c
+                | ([$c.properties[]? | select(.name | endswith(":location:0:path")) | .value][0]) as $p
+                | if (($c.purl // "") | startswith("pkg:maven/")) and $p != null
+                     and ($p | test("\\.(jar|war)$")) and $h[$p] != null
+                  then .hashes = $h[$p] else . end)
+              | map(.properties = [.properties[]? | select(.name | endswith(":location:0:path"))]
+                | if (.properties | length) == 0 then del(.properties) else . end))
+        ' /tmp/sbom.cyclonedx-json > /tmp/sbom.cdx.json
+        mv /tmp/sbom.cdx.json /tmp/sbom.cyclonedx-json
     - name: Attest the SBOM with Github
       if: ${{ inputs.attestSBOM == 'true' }}
       uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
@@ -70,7 +111,7 @@ runs:
       with:
         subject-name: ${{ inputs.attestImageRegistry }}/${{ inputs.dockerImage }}
         subject-digest: ${{ inputs.dockerImageDigest }}
-        sbom-path: /tmp/sbom.spdx.json
+        sbom-path: /tmp/sbom.${{ inputs.sbomFormat }}
         push-to-registry: true
 branding:
   icon: "anchor"
